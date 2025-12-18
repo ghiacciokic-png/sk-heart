@@ -2,21 +2,20 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
   <title>Love</title>
 
-  <!-- PWA -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#000000">
 
-  <!-- iOS：更像 App -->
+  <!-- iOS：从“主屏幕图标”打开才会真正全屏 -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Love">
 
   <style>
     html,body{margin:0;height:100%;overflow:hidden;background:#000;}
-    canvas{display:block;}
+    canvas{display:block; width:100vw; height:100vh; touch-action:none;}
   </style>
 </head>
 <body>
@@ -25,16 +24,32 @@
 <script>
 (() => {
   const canvas = document.getElementById("c");
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { alpha: false });
 
+  // ====== 颜色 ======
   const HEART_COLORS = ["#a0ecff", "#c9ffa0"];
   const BG = "#000000";
-  const FPS = 60;
 
-  const INTRO_DELAY = 1500; // ms
-  const INTRO_SHOW  = 800;  // ms
-  const TIP_INTERVAL = 300; // ms
-  const MAX_TIPS = 14;
+  // ====== iPhone 性能关键：限制 DPR（不然 3x 分辨率会非常卡）======
+  let dpr = 1;
+
+  // ====== 速度/数量（已为手机调轻）======
+  const INTRO_DELAY = 1200;
+  const INTRO_SHOW  = 700;
+  const TIP_INTERVAL = 380;
+  const MAX_TIPS = 8;                 // 同屏文字少一点，避免糊成一团
+
+  const PERF = {
+    basePts: 900,
+    edgePerBase: 2,
+    centerPts: 1400,
+    haloBase: 350,
+    haloAmp: 450
+  };
+
+  // ====== 字体（变小）======
+  function fontIntro(px){ return `bold ${px}px "Songti SC","SimSun",serif`; }
+  function fontRing(px){ return `${px}px "Songti SC","SimSun",serif`; }
 
   const tips = [
     '所有需要你刻意维护的人际关系都不是值得你花时间的人。',
@@ -59,28 +74,30 @@
     '希望你们都像向日葵一样，开心，向上，自由且快乐。'
   ];
 
-  let W=0,H=0,cx=0,cy=0,dpr=1;
+  let W=0,H=0,cx=0,cy=0;
+
   function resize(){
-    dpr = window.devicePixelRatio || 1;
+    dpr = Math.min(window.devicePixelRatio || 1, 1.35);  // ✅ 限制 DPR
     W = canvas.width  = Math.floor(innerWidth * dpr);
     H = canvas.height = Math.floor(innerHeight * dpr);
-    canvas.style.width = innerWidth + "px";
-    canvas.style.height= innerHeight + "px";
-    cx=W/2; cy=H/2;
+    cx = W/2; cy = H/2;
   }
   addEventListener("resize", resize, {passive:true});
   resize();
 
   const PI=Math.PI, sin=Math.sin, cos=Math.cos, log=Math.log;
-  const IMAGE_ENLARGE = 11 * dpr;
 
-  function heartXY(t, shrink=IMAGE_ENLARGE){
+  // ✅ 缩小爱心（原来 11*dpr 太大）
+  function heartScale(){ return 7.2 * dpr; }
+
+  function heartXY(t, shrink=heartScale()){
     let x = 16*(sin(t)**3);
     let y = -(13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t));
     x*=shrink; y*=shrink;
     return [x+cx, y+cy];
   }
   function curve(p){ return 2*(2*sin(4*p))/(2*PI); }
+
   function shrinkPoint(x,y, ratio){
     const force = 1/(((x-cx)**2 + (y-cy)**2)**0.6);
     return [x - ratio*force*(x-cx), y - ratio*force*(y-cy)];
@@ -91,46 +108,79 @@
     return [x - rx*(x-cx), y - ry*(y-cy)];
   }
 
-  // 预生成点
+  // ====== 预生成点（数量更少，手机更顺）======
   const basePts=[], edgePts=[], centerPts=[];
-  for(let i=0;i<2000;i++){
-    const t=Math.random()*2*PI;
-    basePts.push(heartXY(t));
-  }
-  for(const [x0,y0] of basePts){
-    for(let k=0;k<3;k++) edgePts.push(scatterInside(x0,y0,0.05));
-  }
-  for(let i=0;i<4000;i++){
-    const [x0,y0]=basePts[(Math.random()*basePts.length)|0];
-    centerPts.push(scatterInside(x0,y0,0.17));
-  }
+  function buildPoints(){
+    basePts.length=0; edgePts.length=0; centerPts.length=0;
 
-  // 文本
+    for(let i=0;i<PERF.basePts;i++){
+      basePts.push(heartXY(Math.random()*2*PI));
+    }
+    for(const [x0,y0] of basePts){
+      for(let k=0;k<PERF.edgePerBase;k++){
+        edgePts.push(scatterInside(x0,y0,0.06));
+      }
+    }
+    for(let i=0;i<PERF.centerPts;i++){
+      const [x0,y0]=basePts[(Math.random()*basePts.length)|0];
+      centerPts.push(scatterInside(x0,y0,0.18));
+    }
+  }
+  buildPoints();
+
+  // ====== 文本：更外圈 + 角度间隔，避免堆一起 ======
   let showIntro=false;
   const ringTexts=[];
+  const usedAngles=[];
 
   function wrapLines(text, maxWidth, font){
-    ctx.font=font;
-    const chars=[...text];
-    const lines=[];
-    let line="";
+    ctx.font = font;
+    const chars = [...text];
+    const lines = [];
+    let line = "";
     for(const ch of chars){
-      const test=line+ch;
-      if(ctx.measureText(test).width>maxWidth && line){
-        lines.push(line); line=ch;
-      } else line=test;
+      const test = line + ch;
+      if(ctx.measureText(test).width > maxWidth && line){
+        lines.push(line);
+        line = ch;
+      } else {
+        line = test;
+      }
     }
     if(line) lines.push(line);
     return lines;
   }
 
+  function pickAngle(){
+    const minSep = 24 * PI/180; // ✅ 最小间隔 24°
+    for(let i=0;i<50;i++){
+      const a = Math.random()*2*PI;
+      const ok = usedAngles.slice(-10).every(prev => {
+        const diff = Math.abs(((a - prev + PI) % (2*PI)) - PI);
+        return diff > minSep;
+      });
+      if(ok){
+        usedAngles.push(a);
+        return a;
+      }
+    }
+    const a = Math.random()*2*PI;
+    usedAngles.push(a);
+    return a;
+  }
+
   function addRingText(){
-    const text=tips[(Math.random()*tips.length)|0];
-    const ang=Math.random()*2*PI;
-    const r=Math.min(W,H)*0.28;
-    const color=HEART_COLORS[(Math.random()*2)|0];
+    const text = tips[(Math.random()*tips.length)|0];
+    const ang  = pickAngle();
+
+    // ✅ 半径放外面一点，才能“围绕爱心”
+    const rBase = Math.min(W,H) * 0.44;
+    const rJit  = Math.min(W,H) * (0.02 * (Math.random()-0.5));
+    const r = rBase + rJit;
+
+    const color = HEART_COLORS[(Math.random()*2)|0];
     ringTexts.push({text, ang, r, color});
-    if(ringTexts.length>MAX_TIPS) ringTexts.shift();
+    if(ringTexts.length > MAX_TIPS) ringTexts.shift();
   }
 
   setTimeout(()=>{ showIntro=true; }, INTRO_DELAY);
@@ -140,45 +190,49 @@
     setInterval(addRingText, TIP_INTERVAL);
   }, INTRO_DELAY + INTRO_SHOW);
 
+  // ====== 渲染（减少随机操作 & 粒子数量）======
   let frame=0;
-  function draw(){
+
+  function drawCloud(arr, maxSize, ratio, jitter){
+    for(const [x0,y0] of arr){
+      const force = 1/(((x0-cx)**2 + (y0-cy)**2)**0.52);
+      const dx = ratio*force*(x0-cx) + ((Math.random()*jitter)|0) - (jitter/2|0);
+      const dy = ratio*force*(y0-cy) + ((Math.random()*jitter)|0) - (jitter/2|0);
+      const x = x0 - dx;
+      const y = y0 - dy;
+      const size = (1 + (Math.random()*maxSize|0)) * dpr;
+      const col = HEART_COLORS[(Math.floor(x+y+frame))%2];
+      ctx.fillStyle = col;
+      ctx.fillRect(x, y, size, size);
+    }
+  }
+
+  function render(){
     frame++;
-    ctx.fillStyle=BG;
+    ctx.fillStyle = BG;
     ctx.fillRect(0,0,W,H);
 
-    // 心跳参数
-    const ratio = 10*curve((frame%200)/10*PI);
-    const haloRadius = (4+6*(1+curve((frame%200)/10*PI))) * dpr;
-    const haloNum = Math.floor(1800 + 2200*Math.abs(curve((frame%200)/10*PI)**2));
+    const t = (frame % 180) / 10 * PI;
+    const ratio = 8.5 * curve(t); // ✅ 心跳幅度略小
+    const haloRadius = (3 + 5*(1 + curve(t))) * dpr;
+    const haloNum = Math.floor(PERF.haloBase + PERF.haloAmp * Math.abs(curve(t)**2));
 
-    // 光环
+    // 光环（减量版）
     for(let i=0;i<haloNum;i++){
-      const t=Math.random()*2*PI;
-      let [x,y]=heartXY(t, 11.6*dpr);
-      [x,y]=shrinkPoint(x,y, haloRadius);
-      x += (Math.random()*28-14)*dpr;
-      y += (Math.random()*28-14)*dpr;
-      const size = (Math.random()<0.66?2:1)*dpr;
+      let [x,y] = heartXY(Math.random()*2*PI, 7.6*dpr);
+      [x,y] = shrinkPoint(x,y, haloRadius);
+      x += (Math.random()*18-9)*dpr;
+      y += (Math.random()*18-9)*dpr;
+      const size = (Math.random()<0.7?2:1)*dpr;
       const col = HEART_COLORS[(Math.floor(x+y+frame))%2];
       ctx.fillStyle=col;
       ctx.fillRect(x,y,size,size);
     }
 
-    function drawCloud(arr, maxSize){
-      for(const [x0,y0] of arr){
-        const force = 1/(((x0-cx)**2+(y0-cy)**2)**0.52);
-        const dx = ratio*force*(x0-cx) + ((Math.random()*3)|0)-1;
-        const dy = ratio*force*(y0-cy) + ((Math.random()*3)|0)-1;
-        const x = x0 - dx, y = y0 - dy;
-        const size = (1 + (Math.random()*maxSize|0))*dpr;
-        const col = HEART_COLORS[(Math.floor(x+y+frame))%2];
-        ctx.fillStyle=col;
-        ctx.fillRect(x,y,size,size);
-      }
-    }
-    drawCloud(basePts,3);
-    drawCloud(edgePts,2);
-    drawCloud(centerPts,2);
+    // 主体
+    drawCloud(basePts, 2, ratio, 3);
+    drawCloud(edgePts, 2, ratio, 2);
+    drawCloud(centerPts, 1, ratio, 2);
 
     // 文本
     ctx.textAlign="center";
@@ -186,41 +240,44 @@
 
     if(showIntro){
       const color = HEART_COLORS[(Math.random()*2)|0];
-      const font = `bold ${Math.floor(28*dpr)}px "Songti SC","SimSun",serif`;
-      ctx.fillStyle=color;
-      ctx.font=font;
-      const lines=wrapLines("我想告诉你", W*0.65, font);
-      const lineH=36*dpr;
-      const startY=cy-(lines.length-1)*lineH/2;
+      const f = fontIntro(Math.floor(20*dpr));      // ✅ 更小
+      ctx.font = f;
+      ctx.fillStyle = color;
+      const lines = wrapLines("我想告诉你", W*0.70, f);
+      const lineH = 26*dpr;
+      const startY = cy - (lines.length-1)*lineH/2;
       lines.forEach((ln,i)=>ctx.fillText(ln,cx,startY+i*lineH));
     }else{
-      const font = `${Math.floor(16*dpr)}px "Songti SC","SimSun",serif`;
-      ctx.font=font;
+      const f = fontRing(Math.floor(12*dpr));       // ✅ 更小
+      ctx.font = f;
+
       for(const item of ringTexts){
         const x = cx + item.r*cos(item.ang);
         const y = cy + item.r*sin(item.ang);
-        ctx.fillStyle=item.color;
-        const lines=wrapLines(item.text, Math.min(W,H)*0.32, font);
-        const lineH=22*dpr;
-        const startY=y-(lines.length-1)*lineH/2;
+        ctx.fillStyle = item.color;
+
+        const lines = wrapLines(item.text, Math.min(W,H)*0.34, f);
+        const lineH = 16*dpr;
+        const startY = y - (lines.length-1)*lineH/2;
         lines.forEach((ln,i)=>ctx.fillText(ln,x,startY+i*lineH));
       }
     }
 
-    requestAnimationFrame(draw);
+    requestAnimationFrame(render);
   }
-  requestAnimationFrame(draw);
+  requestAnimationFrame(render);
 
-  // iOS：防止双击缩放/滚动干扰
+  // 防止滚动/缩放干扰
   document.addEventListener("touchmove", e => e.preventDefault(), {passive:false});
 })();
 </script>
 
 <script>
-  // 注册 SW（iOS 也支持基础缓存）
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js"));
   }
 </script>
 </body>
 </html>
+
+
