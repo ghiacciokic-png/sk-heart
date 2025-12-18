@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Love</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#000000">
+
+  <!-- iOS：更像 App -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Love">
+
+  <style>
+    html,body{margin:0;height:100%;overflow:hidden;background:#000;}
+    canvas{display:block;}
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d");
+
+  const HEART_COLORS = ["#a0ecff", "#c9ffa0"];
+  const BG = "#000000";
+  const FPS = 60;
+
+  const INTRO_DELAY = 1500; // ms
+  const INTRO_SHOW  = 800;  // ms
+  const TIP_INTERVAL = 300; // ms
+  const MAX_TIPS = 14;
+
+  const tips = [
+    '所有需要你刻意维护的人际关系都不是值得你花时间的人。',
+    '我做这些，当然都只是因为你一直都是你们为我保驾护航，我也想为你们分忧解难。',
+    '我永远在你身后，而一切都会如山可能阻挡脚步，但信念终会跨越万物。',
+    '我希望我来做你们的太阳。',
+    '没有人能够审判我们忠于冒险的灵魂。',
+    '花会自然开，老天爱笨小孩。',
+    '如果心被乌云遮住了，那就把它拨开。',
+    '信人信神不如信自己，当你觉得自己行的时候，你就一定行。',
+    '车到山前必有路，没有路就掉头。',
+    '做生活的玩家与世界对弈。',
+    '怕什么失败，大不了从头来过。',
+    '星星会说话，石头会开花。',
+    '洒脱一点，明天是未知的，要享受今天的自由。',
+    '不用去改变世界，努力去活出自己，做烧不尽的小草。',
+    '如果被别人泼了很多冷水，就把自己想像成一颗种子，总有一天会开花。',
+    '我希望你不忘初心，不惧高山，不听流言，不停向前。',
+    '岁月流淌，我们一起慢慢诉说。',
+    '回忆和美好在盛开，就让晚风吹过花海。',
+    '太阳不落，我们不落。',
+    '希望你们都像向日葵一样，开心，向上，自由且快乐。'
+  ];
+
+  let W=0,H=0,cx=0,cy=0,dpr=1;
+  function resize(){
+    dpr = window.devicePixelRatio || 1;
+    W = canvas.width  = Math.floor(innerWidth * dpr);
+    H = canvas.height = Math.floor(innerHeight * dpr);
+    canvas.style.width = innerWidth + "px";
+    canvas.style.height= innerHeight + "px";
+    cx=W/2; cy=H/2;
+  }
+  addEventListener("resize", resize, {passive:true});
+  resize();
+
+  const PI=Math.PI, sin=Math.sin, cos=Math.cos, log=Math.log;
+  const IMAGE_ENLARGE = 11 * dpr;
+
+  function heartXY(t, shrink=IMAGE_ENLARGE){
+    let x = 16*(sin(t)**3);
+    let y = -(13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t));
+    x*=shrink; y*=shrink;
+    return [x+cx, y+cy];
+  }
+  function curve(p){ return 2*(2*sin(4*p))/(2*PI); }
+  function shrinkPoint(x,y, ratio){
+    const force = 1/(((x-cx)**2 + (y-cy)**2)**0.6);
+    return [x - ratio*force*(x-cx), y - ratio*force*(y-cy)];
+  }
+  function scatterInside(x,y,beta){
+    const rx = -beta*log(Math.random());
+    const ry = -beta*log(Math.random());
+    return [x - rx*(x-cx), y - ry*(y-cy)];
+  }
+
+  // 预生成点
+  const basePts=[], edgePts=[], centerPts=[];
+  for(let i=0;i<2000;i++){
+    const t=Math.random()*2*PI;
+    basePts.push(heartXY(t));
+  }
+  for(const [x0,y0] of basePts){
+    for(let k=0;k<3;k++) edgePts.push(scatterInside(x0,y0,0.05));
+  }
+  for(let i=0;i<4000;i++){
+    const [x0,y0]=basePts[(Math.random()*basePts.length)|0];
+    centerPts.push(scatterInside(x0,y0,0.17));
+  }
+
+  // 文本
+  let showIntro=false;
+  const ringTexts=[];
+
+  function wrapLines(text, maxWidth, font){
+    ctx.font=font;
+    const chars=[...text];
+    const lines=[];
+    let line="";
+    for(const ch of chars){
+      const test=line+ch;
+      if(ctx.measureText(test).width>maxWidth && line){
+        lines.push(line); line=ch;
+      } else line=test;
+    }
+    if(line) lines.push(line);
+    return lines;
+  }
+
+  function addRingText(){
+    const text=tips[(Math.random()*tips.length)|0];
+    const ang=Math.random()*2*PI;
+    const r=Math.min(W,H)*0.28;
+    const color=HEART_COLORS[(Math.random()*2)|0];
+    ringTexts.push({text, ang, r, color});
+    if(ringTexts.length>MAX_TIPS) ringTexts.shift();
+  }
+
+  setTimeout(()=>{ showIntro=true; }, INTRO_DELAY);
+  setTimeout(()=>{
+    showIntro=false;
+    addRingText();
+    setInterval(addRingText, TIP_INTERVAL);
+  }, INTRO_DELAY + INTRO_SHOW);
+
+  let frame=0;
+  function draw(){
+    frame++;
+    ctx.fillStyle=BG;
+    ctx.fillRect(0,0,W,H);
+
+    // 心跳参数
+    const ratio = 10*curve((frame%200)/10*PI);
+    const haloRadius = (4+6*(1+curve((frame%200)/10*PI))) * dpr;
+    const haloNum = Math.floor(1800 + 2200*Math.abs(curve((frame%200)/10*PI)**2));
+
+    // 光环
+    for(let i=0;i<haloNum;i++){
+      const t=Math.random()*2*PI;
+      let [x,y]=heartXY(t, 11.6*dpr);
+      [x,y]=shrinkPoint(x,y, haloRadius);
+      x += (Math.random()*28-14)*dpr;
+      y += (Math.random()*28-14)*dpr;
+      const size = (Math.random()<0.66?2:1)*dpr;
+      const col = HEART_COLORS[(Math.floor(x+y+frame))%2];
+      ctx.fillStyle=col;
+      ctx.fillRect(x,y,size,size);
+    }
+
+    function drawCloud(arr, maxSize){
+      for(const [x0,y0] of arr){
+        const force = 1/(((x0-cx)**2+(y0-cy)**2)**0.52);
+        const dx = ratio*force*(x0-cx) + ((Math.random()*3)|0)-1;
+        const dy = ratio*force*(y0-cy) + ((Math.random()*3)|0)-1;
+        const x = x0 - dx, y = y0 - dy;
+        const size = (1 + (Math.random()*maxSize|0))*dpr;
+        const col = HEART_COLORS[(Math.floor(x+y+frame))%2];
+        ctx.fillStyle=col;
+        ctx.fillRect(x,y,size,size);
+      }
+    }
+    drawCloud(basePts,3);
+    drawCloud(edgePts,2);
+    drawCloud(centerPts,2);
+
+    // 文本
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+
+    if(showIntro){
+      const color = HEART_COLORS[(Math.random()*2)|0];
+      const font = `bold ${Math.floor(28*dpr)}px "Songti SC","SimSun",serif`;
+      ctx.fillStyle=color;
+      ctx.font=font;
+      const lines=wrapLines("我想告诉你", W*0.65, font);
+      const lineH=36*dpr;
+      const startY=cy-(lines.length-1)*lineH/2;
+      lines.forEach((ln,i)=>ctx.fillText(ln,cx,startY+i*lineH));
+    }else{
+      const font = `${Math.floor(16*dpr)}px "Songti SC","SimSun",serif`;
+      ctx.font=font;
+      for(const item of ringTexts){
+        const x = cx + item.r*cos(item.ang);
+        const y = cy + item.r*sin(item.ang);
+        ctx.fillStyle=item.color;
+        const lines=wrapLines(item.text, Math.min(W,H)*0.32, font);
+        const lineH=22*dpr;
+        const startY=y-(lines.length-1)*lineH/2;
+        lines.forEach((ln,i)=>ctx.fillText(ln,x,startY+i*lineH));
+      }
+    }
+
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+
+  // iOS：防止双击缩放/滚动干扰
+  document.addEventListener("touchmove", e => e.preventDefault(), {passive:false});
+})();
+</script>
+
+<script>
+  // 注册 SW（iOS 也支持基础缓存）
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js"));
+  }
+</script>
+</body>
+</html>
